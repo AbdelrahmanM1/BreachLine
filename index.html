@@ -880,7 +880,7 @@ function hud(){
  $('hpnum').textContent=Math.ceil(Math.max(0,hp));$('arnum').textContent=Math.ceil(armor);$('cash').textContent='$'+money;
  $('hpfill').style.width=Math.max(0,Math.min(100,hp))+'%';$('arfill').style.width=Math.max(0,Math.min(100,armor))+'%';
  if(net){const t=Math.max(0,Math.min(600,Math.ceil((net.endAt-performance.now())/1000))),up=i=>(net.team===i&&!net.dead?1:0)+bots.filter(x=>x.team===i&&x.hp>0).length;
-  $('top').innerHTML=net.practice?`PRACTICE · POINTS <b>${net.lobby?.kd?.[net.peer.id]?.[2]||0}</b> · ${keyName(opt.bind.buy)}: weapons`:`ROUND <b>${net.no}/${net.rounds}</b> · BLUE <b>${net.score[0]} : ${net.score[1]}</b> RED · ALIVE ${up(0)}v${up(1)} · ${net.dead?'WATCHING '+esc(net.watching||'')+' (click to switch)':'TAB: scores'} · K/D <b>${(net.lobby?.kd?.[net.peer.id]||[0,0]).join('/')}</b>`}
+  $('top').innerHTML=net.practice?`PRACTICE · POINTS <b>${esc(net.lobby?.kd?.[net.peer.id]?.[2]||0)}</b> · ${keyName(opt.bind.buy)}: weapons`:`ROUND <b>${esc(net.no)}/${esc(net.rounds)}</b> · BLUE <b>${esc(net.score[0])} : ${esc(net.score[1])}</b> RED · ALIVE ${up(0)}v${up(1)} · ${net.dead?'WATCHING '+esc(net.watching||'')+' (click to switch)':'TAB: scores'} · K/D <b>${esc((net.lobby?.kd?.[net.peer.id]||[0,0]).join('/'))}</b>`}
  const w=W[cur],a=ammo&&ammo[cur]!=null?ammo[cur]:w.mag;$('wname').textContent=w.n;$('wmode').textContent=w.auto?'AUTO':w.scope?'BOLT':'SEMI';
  const mg=$('mag');mg.textContent=a;mg.classList.toggle('low',a<=Math.max(1,Math.ceil(w.mag*.25)));$('res').textContent='/ '+spare[cur];
  $('reloadBar').style.opacity=reload>0?1:0;if(reload>0)$('reloadBar').firstChild.style.width=(100*(1-reload/w.rel))+'%';
@@ -894,6 +894,8 @@ const lob=document.createElement('div');lob.id='lobby';document.body.append(lob)
 const cap=(c,t)=>c.custom?c.custom[t]:c.size;
 const frozen=()=>!!net&&(net.dead||performance.now()<net.go);
 const esc=t=>String(t).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const validScores=s=>Array.isArray(s)&&s.length===2&&s.every(v=>Number.isSafeInteger(v)&&v>=0);
+const validEndScores=(win,s,current)=>validScores(s)&&validScores(current)&&(win===-1?s[0]===current[0]&&s[1]===current[1]:(win===0||win===1)&&s[win]===current[win]+1&&s[1-win]===current[1-win]);
 const BAD=['fuck','shit','bitch','cunt','nigger','nigga','faggot','retard','whore','slut','dick','pussy','asshole','bastard','nazi','hitler','porn','rapist','كلب','حمار','شرموط','عرص','قحب','منيك','كسمك','زبي'];
 const norm=t=>String(t).toLowerCase().replace(/[013457@$!]/g,c=>({0:'o',1:'i',3:'e',4:'a',5:'s',7:'t','@':'a',$:'s','!':'i'})[c]).replace(/[^a-z\u0621-\u064a]/g,'').replace(/(.)\1+/g,'$1');
 const badName=t=>BAD.some(w=>norm(t).includes(norm(w))),censor=t=>t.split(/(\s+)/).map(w=>badName(w)?'***':w).join('');
@@ -1030,6 +1032,7 @@ function animPeer(b,d){
  b.kn=Math.max(0,b.kn-d);b.kg.visible=b.kn>0;b.gun.visible=!b.kn;if(b.kn)b.arms.rotation.y=-.9+1.8*Math.min(1,(.45-b.kn)/.3)}
 function toLobby(){state='menu';document.body.classList.remove('spec');reset();clearPeers();net.dead=false;net.go=0;net.bn=0;$('shop').replaceChildren();menu('Breachline','','Play');lob.style.display=net.solo?'none':'block';if(!net.solo)draw()}
 function begin(m){
+ if(!m||!Number.isSafeInteger(m.no)||m.no<1||!m.cfg||!Number.isSafeInteger(m.cfg.rounds)||m.cfg.rounds<1||m.no>m.cfg.rounds||!validScores(m.score)||m.score[0]+m.score[1]!==m.no-1||!Array.isArray(m.players)||!m.players.some(p=>p?.id===net.peer.id)){say('Invalid match data received from host','red');return}
  net.n=m.seq;net.no=m.no;net.rounds=m.cfg.rounds;net.score=[...m.score];
  const me=m.players.find(p=>p.id===net.peer.id);
  {const k=m.cfg.mode==='practice'?'range':m.cfg.map;if(opt.map!==k){if(opt.map!=='range')prevMap=opt.map;opt.map=k;loadMap();mapButtons()}}
@@ -1060,8 +1063,8 @@ function handle(m){
  if(m.t==='over'){if(state!=='menu')toLobby();return}
  if(state!=='play'&&state!=='pause')return;
  if(m.t==='bye'){const b=bots.find(b=>b.id===m.id);if(b){free(b.g);scene.remove(b.g);bots=bots.filter(x=>x!==b)}return}
- if(m.t==='end'){net.score=[...m.score];net.endAt=0;const won=m.win===net.team;if(!net.spec)money=Math.min(16000,money+(won?3250:1900));
-  banner(m.win<0?'DRAW':net.spec?TEAM[m.win]+' wins':m.done?(won?'VICTORY':'DEFEAT'):(won?'ROUND WON':'ROUND LOST'),`Blue ${m.score[0]} : ${m.score[1]} Red`,won);net.bn=performance.now()+(m.done?4400:3400);(won?SFX.win:SFX.lose)();return}
+ if(m.t==='end'){if(validEndScores(m.win,m.score,net.score))net.score=[...m.score];else say('Invalid score data received from host','red');net.endAt=0;const won=m.win===net.team;if(!net.spec)money=Math.min(16000,money+(won?3250:1900));
+  banner(m.win<0?'DRAW':net.spec?TEAM[m.win]+' wins':m.done?(won?'VICTORY':'DEFEAT'):(won?'ROUND WON':'ROUND LOST'),`Blue ${net.score[0]} : ${net.score[1]} Red`,won);net.bn=performance.now()+(m.done?4400:3400);(won?SFX.win:SFX.lose)();return}
  if(m.n!==net.n)return;
  const b=bots.find(b=>b.id===m.f);
  if(m.t==='hit'&&m.to===net.peer.id&&!frozen()&&!net.practice){if(b)hurtFrom(b.x,b.z);net.by=m.f;net.hs=m.hs;if(armor>0){hp-=m.d*.55;armor=Math.max(0,armor-m.d)}else hp-=m.d;$('blood').style.opacity=1;SFX.hurt();if(hp<=0)die()}
@@ -1119,7 +1122,7 @@ function panels(){
  if(board.hidden)return;const L=net.lobby,kd=p=>L.kd[p.id]||[0,0];
  const ping=p=>p.id===L.host?0:net.ping[p.id],color=v=>v==null?'':v<80?'#6fd67a':v<160?'var(--hi)':'var(--red)';
  const down=p=>p.id===net.peer.id?net.dead:bots.find(b=>b.id===p.id)?.hp<=0;
- const h=`<div class="sh"><div class="t0"><small>BLUE</small><b>${net.score[0]}</b></div><span>Round ${net.no} of ${net.rounds}<br>${esc(MAPS[opt.map].name)}</span><div class="t1"><b>${net.score[1]}</b><small>RED</small></div></div>`+[0,1].map(t=>`<table class="t${t}"><tr><th>${TEAM[t]} team</th><th>Kills</th><th>Deaths</th><th>Points</th><th>Ping</th></tr>`+L.players.filter(p=>p.team===t).sort((a,b)=>kd(b)[0]-kd(a)[0]).map(p=>{const v=ping(p),d=down(p);return`<tr class="${p.id===net.peer.id?'me':''} ${d?'down':''}"><td>${esc(p.name)}${p.id===L.host?' <small>HOST</small>':''}${d?' <small>DOWN</small>':''}</td><td>${kd(p)[0]}</td><td>${kd(p)[1]}</td><td>${kd(p)[2]||0}</td><td style="color:${color(v)}">${v==null?'-':v+' ms'}</td></tr>`}).join('')+'</table>').join('');
+ const h=`<div class="sh"><div class="t0"><small>BLUE</small><b>${esc(net.score[0])}</b></div><span>Round ${esc(net.no)} of ${esc(net.rounds)}<br>${esc(MAPS[opt.map].name)}</span><div class="t1"><b>${esc(net.score[1])}</b><small>RED</small></div></div>`+[0,1].map(t=>`<table class="t${t}"><tr><th>${TEAM[t]} team</th><th>Kills</th><th>Deaths</th><th>Points</th><th>Ping</th></tr>`+L.players.filter(p=>p.team===t).sort((a,b)=>kd(b)[0]-kd(a)[0]).map(p=>{const v=ping(p),d=down(p);return`<tr class="${p.id===net.peer.id?'me':''} ${d?'down':''}"><td>${esc(p.name)}${p.id===L.host?' <small>HOST</small>':''}${d?' <small>DOWN</small>':''}</td><td>${esc(kd(p)[0])}</td><td>${esc(kd(p)[1])}</td><td>${esc(kd(p)[2]||0)}</td><td style="color:${color(v)}">${v==null?'-':esc(v)+' ms'}</td></tr>`}).join('')+'</table>').join('');
  if(board.dataset.h!==h){board.dataset.h=h;board.innerHTML=h}}
 const div=(id,par=document.body)=>{const e=document.createElement('div');e.id=id;par.append(e);return e};
 const chat=div('chat'),log=div('log',chat),ci=document.createElement('input'),kickBox=div('kick'),hi=div('hello'),buyHead=document.createElement('h2'),done=document.createElement('button');
