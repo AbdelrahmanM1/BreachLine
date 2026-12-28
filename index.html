@@ -317,7 +317,7 @@ body.home section[data-page="soldier"]{position:fixed;left:24px;top:90px;bottom:
 <h1 id="title">Breachline</h1><p id="msg">Pick a map and press Play.</p>
 <section data-page="play"><div id="maps"></div></section>
 <section data-page="maps" id="mapScreen" hidden><h2>Choose a map</h2><div id="gallery"></div><div class="bar"><button id="mapBack">Back</button><button id="mapPlay">Play</button></div></section>
-<section data-page="multi" hidden><div id="multi"><h3>Play with friends</h3><p>Choose a map with the Maps button first.</p><input id="pname" placeholder="Your name" maxlength="14" aria-label="Your name"><button id="hostB">Host online</button><p class="or">or join with a room code</p><div><input id="code" placeholder="CODE" maxlength="5"><button id="joinB">Join game</button></div></div></section>
+<section data-page="multi" hidden><div id="multi"><h3>Play with friends</h3><p>Choose a map with the Maps button first.</p><input id="pname" placeholder="Your name" maxlength="14" aria-label="Your name"><button id="hostB">Host online</button><p class="or">or join with a room code</p><div><input id="code" placeholder="12-CHAR CODE" maxlength="12"><button id="joinB">Join game</button></div></div></section>
 <section data-page="armory" hidden><div id="store"></div></section>
 <section data-page="soldier" hidden><div id="look"></div></section>
 <section data-page="career" hidden><div id="side"></div></section>
@@ -333,6 +333,8 @@ const $=id=>document.getElementById(id);
 const opt={sens:1,scope:1,fov:75,vol:70,bright:1,diff:1,invert:0,bind:{forward:'KeyW',back:'KeyS',left:'KeyA',right:'KeyD',jump:'Space',crouch:'KeyC',walk:'ShiftLeft',peekLeft:'KeyQ',peekRight:'KeyE',dash:'KeyX',reload:'KeyR',primary:'Digit1',pistol:'Digit2',grenade:'KeyG',knife:'KeyV',inspect:'KeyF',kick:'KeyU',ping:'KeyZ',chat:'Enter',teamChat:'KeyY',scoreboard:'Tab',buy:'KeyB',nightvision:'KeyN',quick1:'Digit3',quick2:'Digit4',quick3:'Digit5',quick4:'Digit6',quick5:'Digit7',quick6:'Digit8'},map:'desert',quality:0,look:{body:'#4d6b4a',vest:'#2b342c',helm:'#3c4a38',pants:'#55513f'}};
 try{const s=JSON.parse(localStorage.getItem('breachline-opt'))||{},b={...opt.bind,...s.bind};Object.assign(opt,s);opt.bind=b}catch(e){}
 const save=()=>{try{localStorage.setItem('breachline-opt',JSON.stringify(opt))}catch(e){}};
+const randomHex=n=>Array.from(crypto.getRandomValues(new Uint8Array(n)),b=>b.toString(16).padStart(2,'0')).join('');
+function clientIdentity(){if(!/^[a-f0-9]{32}$/i.test(opt.clientId||'')){opt.clientId=randomHex(16);save()}return opt.clientId.toLowerCase()}
 const on=a=>keys[opt.bind[a]]||0;
 let waiting=null,jy=0,vy=0,eye=1.65,quiet=0;
 let grp;
@@ -666,7 +668,7 @@ loadMap();makeHero();menuScene();mapButtons();profile();apply();
 const bloodG=new THREE.CircleGeometry(1,18),bloodM=new THREE.MeshLambertMaterial({color:0x7a0606,transparent:true,opacity:.92,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
 function bloodAt(x,z){const g=new THREE.Group();for(let i=0;i<14;i++){const m=new THREE.Mesh(bloodG,bloodM),a=rand(0,6.28),d=i?rand(.2,i<5?.55:1.3):0;m.rotation.x=-Math.PI/2;m.position.set(x+Math.cos(a)*d,.02+i*.0004,z+Math.sin(a)*d);m.scale.setScalar(i?(i<5?rand(.22,.4):rand(.04,.12)):.6);g.add(m)}dyn.add(g)}
 function clearDyn(){while(dyn.children.length)dyn.remove(dyn.children[0]);fx.length=0;tracers.length=0;booms.length=0;holes.length=0;live.length=0;kits.length=0;loot.length=0;lootKey=null}
-function hurtBot(b,dmg,h){if(b.tgt)return hitTarget(b);if(net&&net.practice)return;if(net&&b.team===net.team)return;if(b.id){netSend({t:'hit',to:b.id,d:dmg,hs:!!h});hitMark(h,false);SFX.hit(h);return}b.hp-=dmg;b.goal={x:pos.x,z:pos.z};b.flash=.14;b.spot=1.3;b.hitT=.24;
+function hurtBot(b,dmg,h){if(b.tgt)return hitTarget(b);if(net&&net.practice)return;if(net&&b.team===net.team)return;if(b.id){if(net.host)recordNetworkHit(net.peer.id,b.id,!!h);netSend({t:'hit',to:b.id,d:dmg,hs:!!h});hitMark(h,false);SFX.hit(h);return}b.hp-=dmg;b.goal={x:pos.x,z:pos.z};b.flash=.14;b.spot=1.3;b.hitT=.24;
  if(b.hp>0)sparks(new THREE.Vector3(b.x+rand(-.12,.12),1.2+rand(-.12,.12),b.z+rand(-.12,.12)),h?8:5,0xff4034,h?2.8:1.9,.34);
  if(b.hp>0){SFX.hit(h);say(h?'Head hit':'Hit',h?'gold':'blue');return}
  bloodAt(b.x,b.z);SFX.kill();money+=300;stats.kills++;hitMark(h,true);award(h?150:100);chal(0);if(h)chal(1);if(h)stats.heads++;streak++;
@@ -1033,14 +1035,14 @@ function animPeer(b,d){
 function toLobby(){state='menu';document.body.classList.remove('spec');reset();clearPeers();net.dead=false;net.go=0;net.bn=0;$('shop').replaceChildren();menu('Breachline','','Play');lob.style.display=net.solo?'none':'block';if(!net.solo)draw()}
 function begin(m){
  if(!m||!Number.isSafeInteger(m.no)||m.no<1||!m.cfg||!Number.isSafeInteger(m.cfg.rounds)||m.cfg.rounds<1||m.no>m.cfg.rounds||!validScores(m.score)||m.score[0]+m.score[1]!==m.no-1||!Array.isArray(m.players)||!m.players.some(p=>p?.id===net.peer.id)){say('Invalid match data received from host','red');return}
- net.n=m.seq;net.no=m.no;net.rounds=m.cfg.rounds;net.score=[...m.score];
+ net.n=m.seq;net.no=m.no;net.rounds=m.cfg.rounds;net.score=[...m.score];net.positions=Object.create(null);net.pendingShots=Object.create(null);net.pendingBooms=Object.create(null);net.projectiles=Object.create(null);net.lastHits=Object.create(null);net.lastKnives=Object.create(null);net.shotTimes=Object.create(null);net.weapons=Object.create(null);
  const me=m.players.find(p=>p.id===net.peer.id);
  {const k=m.cfg.mode==='practice'?'range':m.cfg.map;if(opt.map!==k){if(opt.map!=='range')prevMap=opt.map;opt.map=k;loadMap();mapButtons()}}
  if(state!=='play'&&state!=='pause'){reset();state='play'}if(net.back){const k=opt.stash;if(k&&k.code===net.code){money=k.money;primary=k.primary;armor=k.armor}net.back=false}
  round=m.no;lob.style.display='none';$('menu').style.display='none';$('end').hidden=true;document.activeElement&&document.activeElement.blur();
  clearDyn();clearPeers();net.team=me?me.team:-1;net.spec=!me;net.dead=!me||!!m.out?.includes(net.peer.id);if(me&&net.dead)net.mode=2;net.watch=net.watch||0;document.body.classList.toggle('spec',!me);net.by=null;
  hp=100;nades=2;jy=vy=0;eye=1.65;cool=reload=dashT=dashCd=0;fire=false;for(const k in keys)keys[k]=0;ammo={};for(const k in W){ammo[k]=W[k].mag;spare[k]=W[k].mag*4};
- const seat=[0,0];for(const p of m.players){const[x,z]=spot(p.team,seat[p.team]++);if(p===me){pos.x=x;pos.z=z;yaw=p.team?Math.PI:0;pitch=0}else bots.push(makePeer(p,x,z))}
+ const seat=[0,0];for(const p of m.players){const[x,z]=spot(p.team,seat[p.team]++);net.positions[p.id]={x,z,r:p.team?0:Math.PI,at:performance.now()};net.weapons[p.id]='pistol';if(p===me){pos.x=x;pos.z=z;yaw=p.team?Math.PI:0;pitch=0}else bots.push(makePeer(p,x,z))}
  equip(primary||'pistol');hudT=0;sum.hidden=true;net.practice=m.cfg.mode==='practice';net.drill=m.cfg.drill||'mixed';net.pick=false;net.shopping=!!me&&!net.practice;if(net.shopping)document.exitPointerLock();if(net.practice){money=16000;spawnTargets(m.gens,m.spots)}net.go=performance.now()+(m.wait??pre(m.cfg));net.endAt=performance.now()+(m.left??pre(m.cfg)+m.cfg.time*1000);for(const b of bots)if(m.out&&m.out.includes(b.id))b.hp=0;SFX.round();
  say(me?`Round ${m.no}: you are ${TEAM[me.team]} team`:'Spectating: click to switch player','blue');if(me&&!document.pointerLockElement)say('Click to aim','gold')}
 function die(){
@@ -1080,28 +1082,119 @@ function handle(m){
  if(m.t==='dash'){b.dx=m.dx;b.dz=m.dz;b.dash=.35;if(Math.hypot(b.x-pos.x,b.z-pos.z)<14)nz(.2,900,.18,'bandpass',1,300)}
  if(m.t==='die'){b.hp=0;bloodAt(b.x,b.z);const k=bots.find(x=>x.id===m.by);if(m.by===net.peer.id){net.k++;money=Math.min(16000,money+300);say('Player down','gold')}
   feed(`<b>${m.by===net.peer.id?'YOU':esc(k?k.name:'')}</b> ▸ ${esc(b.name)}`)}}
+function playerPosition(id){if(id===net.peer.id)return pos;return net.positions[id]||null}
+function targetRequestValid(id,i,g,n){
+ const limit=net.drill==='reflex'?3:8;
+ return net.open&&net.practice&&n===net.n&&net.players.some(p=>p.id===id)&&net.alive.has(id)&&Number.isSafeInteger(i)&&i>=0&&i<limit&&Number.isSafeInteger(g)&&net.gens[i]===g;
+}
+function recordNetworkHit(id,to,hs){if(net.lastHits)net.lastHits[to]={by:id,hs,at:performance.now()}}
+function vector3(v){return Array.isArray(v)&&v.length===3&&v.every(Number.isFinite)}
+function validPeerPosition(id,m,now){
+ if(![m.x,m.y,m.z,m.r,m.h,m.pt,m.l,m.rl].every(Number.isFinite)||m.x<0||m.z<0||m.x>=45||m.z>=45||m.y<0||m.y>1.5||m.h<0||m.h>100||m.pt< -1.6||m.pt>1.6||m.l< -1||m.l>1||m.rl<0||m.rl>1||!W[m.w]||solid(m.x,m.z))return false;
+ const old=net.positions[id];
+ if(old){const elapsed=Math.max(0,(now-old.at)/1000);if(Math.hypot(m.x-old.x,m.z-old.z)>22*elapsed+1)return false}
+ net.positions[id]={x:m.x,z:m.z,r:m.r,at:now};net.weapons[id]=m.w;net.hps[id]=m.h;
+ return true;
+}
+function validNetworkShot(id,m,now){
+ const from=playerPosition(id);
+ if(!from||!vector3(m.a)||!vector3(m.e)||m.a[0]<0||m.a[2]<0||m.a[0]>=45||m.a[2]>=45||m.e[0]<0||m.e[2]<0||m.e[0]>=45||m.e[2]>=45||m.e[1]<0||m.e[1]>4||Math.hypot(m.a[0]-from.x,m.a[2]-from.z)>2.5||Math.hypot(m.e[0]-m.a[0],m.e[1]-m.a[1],m.e[2]-m.a[2])>42)return false;
+ if(!sees(from.x,from.z,m.e[0],m.e[2]))return true;
+ const times=net.shotTimes[id]||{at:-Infinity,count:0},weapon=W[net.weapons[id]||'pistol'],nowShot=now-times.at;
+ if(nowShot<Math.max(.05,weapon.rate-.025)*1000){
+  if(nowShot>45||times.count>=(weapon.pel||1))return false;
+  times.count++;
+ }else{times.at=now;times.count=1}
+ net.shotTimes[id]=times;
+ const pending=net.pendingShots[id]||(net.pendingShots[id]=[]);
+ pending.push({at:now,e:m.e});
+ return true;
+}
+function networkHitEvidence(id,m,target,now){
+ const source=playerPosition(id),destination=playerPosition(target.id);
+ if(!source||!destination)return null;
+ const shots=net.pendingShots[id]||[];
+ for(let i=shots.length-1;i>=0;i--){
+  const shot=shots[i];if(now-shot.at>300){shots.splice(i,1);continue}
+  if(Math.hypot(source.x-destination.x,source.z-destination.z)<=42&&sees(source.x,source.z,destination.x,destination.z)&&Math.hypot(shot.e[0]-destination.x,shot.e[2]-destination.z)<=1.25&&shot.e[1]>=.1&&shot.e[1]<=2.1){
+   shots.splice(i,1);const hs=shot.e[1]>=1.48;
+   const damageOK=Object.values(W).some((w)=>w.rocket?false:m.d===(hs?w.d*4:w.d));
+   return damageOK?{hs}:null;
+  }
+ }
+ const knife=net.lastKnives[id];
+ if(knife&&now-knife.at<250&&knife.count<3&&m.d===70&&!m.hs&&Math.hypot(source.x-destination.x,source.z-destination.z)<2.4){
+  const yaw=(net.positions[id]?.r??0)-Math.PI,dx=destination.x-source.x,dz=destination.z-source.z,e=Math.hypot(dx,dz)||1;
+  if((-Math.sin(yaw)*dx-Math.cos(yaw)*dz)/e>.6){knife.count++;return{hs:false}}
+ }
+ const booms=net.pendingBooms[id]||[];
+ for(let i=booms.length-1;i>=0;i--){
+  const boom=booms[i];if(now-boom.at>250){booms.splice(i,1);continue}
+  const distance=Math.hypot(boom.p[0]-destination.x,boom.p[2]-destination.z);
+  if(boom.count<8&&distance<6&&m.d>0&&m.d<=boom.maxDamage*(1-distance/6)+1&&sees(boom.p[0],boom.p[2],destination.x,destination.z)){boom.count++;return{hs:false}}
+ }
+ return null;
+}
 function got(m,c){
  if(!net)return;if(!net.host)return handle(m);
- if(!net.conns.includes(c))return;const id=c.peer;m.f=id;net.seen[id]=performance.now();if(m.t==='ping'){net.ping[id]=m.ms;return c.send({t:'pong',ts:m.ts})}if(m.t==='chat')return hostChat(id,m.text,m.only);if(m.t==='mark')return markFor(id,m);if(m.t==='tgt')return scoreTarget(id,m.i,m.g);if(m.t==='rematch')return cast({t:'chat',name:'',text:(net.players.find(p=>p.id===id)?.name||'A player')+' wants a rematch'});
- if(m.t==='hello'){const all=[...net.players,...net.queue],nm=String(m.name).trim().toLowerCase(),why=badName(nm)?'That name is not allowed.':net.banned.has(nm)?'The host removed you from this room.':all.some(p=>p.name.toLowerCase()===nm)?'That name is already taken in this room.':'';if(why)return c.send({t:'deny',why});if(!all.some(p=>p.id===id)){const old=net.lost[nm],who_={id,name:String(m.name).trim().slice(0,14),camo:m.camo};if(net.live&&old&&count(old.team)<cap(net.cfg,old.team)){c.send({t:'back'});net.players.push({...who_,team:old.team});net.kd[id]=old.kd;delete net.lost[nm]}else net.queue.push(who_);if(!net.live)seatQueue();sync();if(net.live&&net.open){const left=net.endsAt-performance.now();c.send({...net.last,left,wait:Math.max(0,left-net.cfg.time*1000),gens:net.gens,spots:net.spots,out:net.players.filter(p=>!net.alive.has(p.id)).map(p=>p.id)})}}return}
+ if(!net.conns.includes(c))return;const id=c.peer;m.f=id;const now=performance.now();net.seen[id]=now;if(m.t==='ping'){net.ping[id]=m.ms;return c.send({t:'pong',ts:m.ts})}if(m.t==='chat')return hostChat(id,m.text,m.only);if(m.t==='mark')return markFor(id,m);if(m.t==='rematch')return cast({t:'chat',name:'',text:(net.players.find(p=>p.id===id)?.name||'A player')+' wants a rematch'});
+ if(m.t==='hello'){
+  const all=[...net.players,...net.queue],name=typeof m.name==='string'?m.name.trim():'',nm=name.toLowerCase(),clientId=typeof m.clientId==='string'&&/^[a-f0-9]{32}$/i.test(m.clientId)?m.clientId.toLowerCase():'';
+  const why=!clientId?'Invalid player identity.':net.bannedPeers.has(id)||net.bannedIds.has(clientId)||net.banned.has(nm)?'The host removed you from this room.':name.length<2||name.length>14||/^(admin|host|server|guest|moderator)$/i.test(name)?'Choose another name.':badName(nm)?'That name is not allowed.':all.some(p=>p.clientId===clientId)?'This player is already in the room.':all.some(p=>p.name.toLowerCase()===nm)?'That name is already taken in this room.':'';
+  if(why)return c.send({t:'deny',why});
+  if(!all.some(p=>p.id===id)){const old=net.lost[nm],who_={id,clientId,name,camo:m.camo};if(net.live&&old&&count(old.team)<cap(net.cfg,old.team)){c.send({t:'back'});net.players.push({...who_,team:old.team});net.kd[id]=old.kd;delete net.lost[nm]}else net.queue.push(who_);if(!net.live)seatQueue();sync();if(net.live&&net.open){const left=net.endsAt-performance.now();c.send({...net.last,left,wait:Math.max(0,left-net.cfg.time*1000),gens:net.gens,spots:net.spots,out:net.players.filter(p=>!net.alive.has(p.id)).map(p=>p.id)})}}
+  return;
+ }
  if(m.t==='switch')return swap(id);
- if(!['p','hit','die','shot','boom','dash','knife','nade','rkt','loot'].includes(m.t)||!net.open||m.n!==net.n||!net.players.some(p=>p.id===id))return;
- if(m.t==='p')net.hps[id]=m.h;
+ const player=net.players.find(p=>p.id===id);
+ if(!['p','hit','die','shot','boom','dash','knife','nade','rkt','loot','tgt'].includes(m.t)||!net.open||m.n!==net.n||!player||!net.alive.has(id))return;
+ if(m.t==='tgt'){if(!targetRequestValid(id,m.i,m.g,m.n))return;return scoreTarget(id,m.i,m.g)}
+ if(m.t==='p'&&!validPeerPosition(id,m,now))return;
+ if(m.t==='shot'&&!validNetworkShot(id,m,now))return;
+ if(m.t==='knife'){const last=net.lastKnives[id];if(last&&now-last.at<500)return;net.lastKnives[id]={at:now,count:0}}
+ if(m.t==='nade'||m.t==='rkt'){
+  const from=playerPosition(id),list=net.projectiles[id]||(net.projectiles[id]=[]);
+  while(list.length&&now-list[0].at>4000)list.shift();
+  if(!from||list.length>=3||list.length&&now-list[list.length-1].at<450)return;
+  if(m.t==='nade'){
+   if(!Array.isArray(m.p)||m.p.length!==2||!m.p.every(Number.isFinite)||!vector3(m.v)||m.p[0]<0||m.p[1]<0||m.p[0]>=45||m.p[1]>=45||Math.hypot(m.p[0]-from.x,m.p[1]-from.z)>2.5||Math.hypot(m.v[0],m.v[2])<9||Math.hypot(m.v[0],m.v[2])>13||m.v[1]< -7||m.v[1]>12)return;
+  }else if(!vector3(m.v)||Math.hypot(...m.v)<22||Math.hypot(...m.v)>26)return;
+  list.push({kind:m.t,at:now});
+ }
+ if(m.t==='boom'){
+  if(!vector3(m.p)||m.p[0]<0||m.p[2]<0||m.p[0]>=45||m.p[2]>=45||m.p[1]<0||m.p[1]>80)return;
+  const from=playerPosition(id),projectiles=net.projectiles[id]||[];while(projectiles.length&&now-projectiles[0].at>4000)projectiles.shift();
+  if(!from||Math.hypot(from.x-m.p[0],from.z-m.p[2])>65||!projectiles.length)return;
+  const projectile=projectiles.shift(),booms=net.pendingBooms[id]||(net.pendingBooms[id]=[]);booms.push({at:now,p:m.p,count:0,maxDamage:projectile.kind==='rkt'?220:150});
+ }
+ if(m.t==='dash'&&(!Number.isFinite(m.dx)||!Number.isFinite(m.dz)||Math.hypot(m.dx,m.dz)>1.1))return;
+ if(m.t==='loot'&&(!Number.isSafeInteger(m.i)||m.i<0||m.i>=3))return;
+ if(m.t==='hit'){
+  const target=net.players.find(p=>p.id===m.to);
+  if(net.practice||!target||target.team===player.team||!net.alive.has(target.id)||!Number.isFinite(m.d)||m.d<=0||m.d>880||typeof m.hs!=='boolean')return;
+  const evidence=networkHitEvidence(id,m,target,now);if(!evidence)return;
+  m.hs=evidence.hs;recordNetworkHit(id,target.id,evidence.hs);
+ }
+ if(m.t==='die'){
+  const hit=net.lastHits[id],credit=hit&&now-hit.at<8000&&net.players.some(p=>p.id===hit.by&&p.team!==player.team)?hit:null;
+  m.by=credit?credit.by:null;m.hs=!!credit?.hs;delete net.lastHits[id];
+ }
  net.conns.forEach(o=>o!==c&&o.open&&o.send(m));
  if(m.t==='die'&&m.by===net.peer.id&&!net.players.some(p=>p.id===net.peer.id))m.by=null;
  handle(m);if(m.t==='die')hostDie(id,m.by,m.hs)}
 function wire(c){net.conns.push(c);c.on('data',m=>got(m,c));c.on('close',()=>{if(!net)return;net.conns=net.conns.filter(x=>x!==c);if(net.host)gone(c.peer);else hostLeft()})}
 function online(host){if(!host){opt.lastCode=$('code').value.trim().toUpperCase();save()}if(!opt.name||badName(opt.name)){alert("You are not allowed to play in multiplayer because you don't have a name");return askName(true)}
  if(!window.Peer)return alert('Online play needs an internet connection.');
- const code=host?Math.random().toString(36).slice(2,7).toUpperCase():$('code').value.trim().toUpperCase();if(!code)return $('code').focus();
+ const code=host?randomHex(6).toUpperCase():$('code').value.trim().toUpperCase();if(!code)return $('code').focus();
+ const clientId=clientIdentity();
  leave();initAudio();
  const name=(opt.name||'').trim(),peer=host?new Peer('breachline-'+code):new Peer();
- net={peer,host,code,conns:[],k:0,dd:0,tick:0,n:0,go:0,players:[],queue:[],kd:{},seen:{},hb:0,ping:{},banned:new Set(),lost:{},mode:0,wins:[0,0],score:[0,0],cfg:{mode:'team',drill:'mixed',size:1,rounds:5,time:100,map:opt.map}};
+ net={peer,host,code,conns:[],k:0,dd:0,tick:0,n:0,go:0,players:[],queue:[],kd:{},seen:{},hb:0,ping:{},banned:new Set(),bannedIds:new Set(),bannedPeers:new Set(),lost:{},mode:0,wins:[0,0],score:[0,0],cfg:{mode:'team',drill:'mixed',size:1,rounds:5,time:100,map:opt.map}};
  lob.style.display='block';draw();net.iv=setInterval(beat,1000);
  peer.on('error',e=>{alert('Connection problem: '+e.type);$('quit').onclick()});
  peer.on('open',()=>{if(!net||net.peer!==peer)return;
-  if(host){net.players=[{id:peer.id,name,camo:prog.camo,team:0}];peer.on('connection',wire);sync()}
-  else{const c=peer.connect('breachline-'+code,{reliable:true});wire(c);c.on('open',()=>c.send({t:'hello',name,camo:prog.camo}))}})}
+  if(host){net.players=[{id:peer.id,clientId,name,camo:prog.camo,team:0}];peer.on('connection',wire);sync()}
+  else{const c=peer.connect('breachline-'+code,{reliable:true});wire(c);c.on('open',()=>c.send({t:'hello',name,clientId,camo:prog.camo}))}})}
 $('hostB').onclick=()=>online(true);$('joinB').onclick=()=>online(false);
 const ITEMS=[...Object.keys(W).slice(1),'armor'],board=document.createElement('div'),buyBox=document.createElement('div');
 board.id='board';buyBox.id='buy';board.hidden=buyBox.hidden=true;document.body.append(board,buyBox);
@@ -1135,7 +1228,7 @@ function talk(text,only){net.host?hostChat(net.peer.id,text,only):netSend({t:'ch
 function hostChat(id,t,only){const p=[...net.players,...net.queue].find(p=>p.id===id),now=performance.now();if(!p||now-(p.said||0)<800)return;p.said=now;const dead=i=>net.live&&net.open&&!net.alive.has(i),ghost=dead(id),msg={t:'chat',name:p.name,team:p.team,text:censor(String(t).slice(0,120)),ghost,only:!!only};
  for(const r of[...net.players,...net.queue])if((!ghost||dead(r.id))&&(!only||r.team===p.team))r.id===net.peer.id?handle(msg):net.conns.find(c=>c.peer===r.id)?.send(msg)}
 const others=()=>[...net.players,...net.queue].filter(p=>p.id!==net.peer.id);
-function boot(id){const p=others().find(p=>p.id===id);if(!net.host||!p)return;net.banned.add(p.name.toLowerCase());const c=net.conns.find(c=>c.peer===id);net.conns=net.conns.filter(x=>x!==c);if(c){c.send({t:'kicked'});setTimeout(()=>c.close(),500)}gone(id);cast({t:'chat',name:'',text:p.name+' was removed by the host'})}
+function boot(id){const p=others().find(p=>p.id===id);if(!net.host||!p)return;net.banned.add(p.name.toLowerCase());net.bannedPeers.add(id);if(p.clientId)net.bannedIds.add(p.clientId);const c=net.conns.find(c=>c.peer===id);net.conns=net.conns.filter(x=>x!==c);if(c){c.send({t:'kicked'});setTimeout(()=>c.close(),500)}gone(id);cast({t:'chat',name:'',text:p.name+' was removed by the host'})}
 function kickKey(){const o=others(),now=performance.now();if(!o.length)return;if(o.length>1||net.players.length>2){net.kmenu=!net.kmenu;return}if(now-net.ku<2000)boot(o[0].id);else{net.ku=now;say('Press again to remove '+o[0].name,'red')}}
 function xb(li,p){if(p&&net.host&&p.id!==net.peer.id)el('button','Remove',li).onclick=()=>boot(p.id)}
 function askName(mp){hi.hidden=false;hi.replaceChildren();const card=el('div','',hi,'card');el('h1','BREACHLINE',card);el('p','Enter your name',card);const i=el('input','',card);i.setAttribute('aria-label','Your name');i.maxLength=14;i.value=opt.name||'';i.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter'&&setName(i.value))hi.hidden=true};setTimeout(()=>i.focus());
@@ -1198,7 +1291,7 @@ function moveTarget(b){
  b.x=b.bx+(b.mv?Math.sin(performance.now()/600+b.i)*1.2:0);b.g.visible=b.hp>0;b.g.position.set(b.x,1.3,b.z);b.g.rotation.y=Math.atan2(pos.x-b.x,pos.z-b.z)}
 function applyTarget(i,g,at){const b=bots.find(b=>b.tgt&&b.i===i);if(!b||g<=b.gen)return;b.gen=g;b.bx=at[0];b.z=at[1];b.hp=1;b.born=performance.now();moveTarget(b)}
 function hitTarget(b){if(!net||!b.hp||frozen())return;b.hp=0;b.g.visible=false;sparks(b.g.position,8,0xffd27a,2,.4);hitMark(false,false);SFX.hit(false);net.host?scoreTarget(net.peer.id,b.i,b.gen):netSend({t:'tgt',i:b.i,g:b.gen})}
-function scoreTarget(id,i,g){if(!net.open||net.gens[i]!==g)return;const r=rec(id);r[0]++;r[2]+=net.drill==='reflex'?150:net.drill==='moving'||net.drill==='mixed'&&i>=4?200:100;relocate(i);sync()}
+function scoreTarget(id,i,g){if(!targetRequestValid(id,i,g,net.n))return;const r=rec(id);r[0]++;r[2]+=net.drill==='reflex'?150:net.drill==='moving'||net.drill==='mixed'&&i>=4?200:100;relocate(i);sync()}
 function endPractice(){net.open=net.live=false;const m={...report('PRACTICE OVER'),shots:stats.shots,drill:net.drill};seatQueue();cast({t:'over'});sync();cast(m)}
 const DRILLS={mixed:'Mixed',static:'Precision',moving:'Tracking',reflex:'Reflex',recoil:'Recoil'},ABOUT={mixed:'Still and moving targets together',static:'Eight still targets. Aim for accuracy',moving:'Eight targets that keep moving',reflex:'Hit each target before it jumps away',recoil:'Spray a wall and study your pattern'};
 let prevMap='desert';
