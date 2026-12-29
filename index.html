@@ -658,7 +658,7 @@ function chal(i){today();const[n,max,xp]=GOALS[i];if(i===0)prog.k=(prog.k||0)+1;
 function side(){today();$('side').innerHTML=`<h2>Daily challenges</h2>${GOALS.map(([n,max,xp],i)=>`<p>${n}<br><progress value="${prog.ch[i]}" max="${max}"></progress> ${prog.ch[i]}/${max} · <b>${xp} XP</b></p>`).join('')}<h2>Career</h2><p>Level ${level()[0]}<br>Kills ${prog.k||0}<br>Matches won ${prog.w||0} of ${prog.m||0}</p>`}
 function tab(p){page=p;for(const e of document.querySelectorAll('section'))e.hidden=e.dataset.page!==p;for(const b of $('tabs').children)b.classList.toggle('on',b.dataset.p===p)}
 for(const b of $('tabs').children)b.onclick=()=>tab(b.dataset.p);
-function ui(){if(state===shown)return;shown=state;tab(state==='menu'?'play':'')}
+function ui(){if(state===shown)return;shown=state;tab(state==='menu'?invitedRoom&&/^[a-f0-9]{12}$/i.test(invitedRoom)?'multi':'play':'')}
 const CAMS={'':[22.5,1.15,38.8],play:[22.5,1.12,38.3],armory:[22.1,1.3,37.4],soldier:[21.7,1.15,37.7],career:[21.7,1.2,38.6],settings:[23,1.2,38.8]},goal=new THREE.Vector3();
 function view(t,d){cam.position.lerp(goal.set(...(CAMS[page]||CAMS.play)),Math.min(1,d*4));cam.rotation.set(0,0,0);const arm=page==='armory';hero.visible=!arm;show.visible=arm;show.rotation.y=.3;show.position.y=1.25;hero.rotation.y=-.25;hero.scale.y=1}
 function apply(){ren.setPixelRatio([.7,1,Math.min(2,devicePixelRatio)][opt.quality]);size();sun.castShadow=opt.quality>0;lit=null;setVol()}
@@ -796,7 +796,7 @@ function shoot(){
  const hit=ray.intersectObjects(walls.concat(...bots.filter(b=>b.hp>0&&!(net&&b.team===net.team)).map(b=>b.parts)))[0];
  const muzzle=cam.localToWorld(new THREE.Vector3(.08*vmRig.scale.x,-.07*vmRig.scale.y,-.4-(w.len||0)*.3));
  if(hit){
-  tracer(muzzle,hit.point.clone());netSend({t:'shot',a:muzzle.toArray(),e:hit.point.toArray()});
+  tracer(muzzle,hit.point.clone());netSend({t:'shot',w:cur,a:muzzle.toArray(),e:hit.point.toArray()});
   const b=hit.object.userData.bot;
   if(b){const h=hit.object.userData.head;if(!counted){stats.hits++;counted=1}hitMark(h,false);hurtBot(b,w.d*(h?4:1),h)}
   else impact(hit.point.clone(),hit.face&&hit.face.normal?hit.face.normal.clone().transformDirection(hit.object.matrixWorld):null);
@@ -914,13 +914,19 @@ function nextProjectileId(){if(!net)return 0;net.projectileSeq=(net.projectileSe
 function el(tag,text,par,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;par.append(e);return e}
 function roomInviteURL(){const url=new URL(location.href);url.searchParams.set('room',net.code);return url.toString()}
 async function copyRoomText(text,button){
+ button.copySequence=(button.copySequence||0)+1;
+ const sequence=button.copySequence;
  let copied=false;
  try{await navigator.clipboard.writeText(text);copied=true}catch(e){
   const input=document.createElement('textarea');input.value=text;input.style.position='fixed';input.style.opacity='0';document.body.append(input);input.select();
   try{copied=document.execCommand('copy')}catch(e){copied=false}finally{input.remove()}
  }
  if(!copied)return alert('Could not copy. Please copy this manually:\n'+text);
- const label=button.textContent;button.textContent='Copied!';setTimeout(()=>button.textContent=label,1400)
+ if(sequence!==button.copySequence)return;
+ if(!button.copyOriginal)button.copyOriginal=button.textContent;
+ clearTimeout(button.copyTimer);
+ button.textContent='Copied!';
+ button.copyTimer=setTimeout(()=>{button.textContent=button.copyOriginal;button.copyTimer=null},1400)
 }
 async function shareRoom(button){
  const url=roomInviteURL();
@@ -983,7 +989,7 @@ function endNet(win){
 function finish(win){
  const top=i=>[...net.players].sort((a,b)=>rec(b.id)[i]-rec(a.id)[i])[0],mvp=top(0),noob=top(1);cast({t:'awards',mvp:mvp.id,noob:noob.id});
  const summary_=report(TEAM[win].toUpperCase()+' TEAM WINS');net.live=false;net.lost={};const out=net.players.filter(p=>p.team!==win).slice(0,net.queue.length);
- net.players=net.players.filter(p=>!out.includes(p));seatQueue();for(const p of out)net.queue.push({id:p.id,name:p.name,camo:p.camo});seatQueue();
+ net.players=net.players.filter(p=>!out.includes(p));seatQueue();net.queue.push(...out);seatQueue();
  cast({t:'over'});sync(`${TEAM[win]} team won. MVP: ${mvp.name} · Noob: ${noob.name}`);cast(summary_)}
 function abort(note){net.live=false;net.open=false;clearTimeout(net.tm);seatQueue();cast({t:'over'});sync(note)}
 function wiped(){if(net.cfg.mode==='practice')return;for(const t of[0,1])if(!net.players.some(p=>p.team===t&&net.alive.has(p.id)))return endNet(1-t)}
@@ -1111,35 +1117,39 @@ function targetRequestValid(id,i,g,n){
 function recordNetworkHit(id,to,hs){if(net.lastHits)net.lastHits[to]={by:id,hs,at:performance.now()}}
 function vector3(v){return Array.isArray(v)&&v.length===3&&v.every(Number.isFinite)}
 function rememberNetworkPosition(id,m,now){
- const state={x:m.x,y:m.y,z:m.z,r:m.r,c:m.c,pt:m.pt,at:now};net.positions[id]=state;
+ const state={x:m.x,y:m.y,z:m.z,r:m.r,c:m.c,l:m.l,pt:m.pt,ad:m.ad,at:now};net.positions[id]=state;
  const history=net.positionHistory[id]||(net.positionHistory[id]=[]);history.push(state);
  while(history.length>32||history.length&&now-history[0].at>1200)history.shift()
 }
 function validPeerPosition(id,m,now){
- if(![m.x,m.y,m.z,m.r,m.h,m.pt,m.l,m.rl].every(Number.isFinite)||m.c!==0&&m.c!==1||m.x<0||m.z<0||m.x>=45||m.z>=45||m.y<0||m.y>1.5||m.h<0||m.h>100||m.pt< -1.6||m.pt>1.6||m.l< -1||m.l>1||m.rl<0||m.rl>1||!W[m.w]||solid(m.x,m.z))return false;
+ if(![m.x,m.y,m.z,m.r,m.h,m.pt,m.l,m.rl,m.ad].every(Number.isFinite)||m.c!==0&&m.c!==1||m.x<0||m.z<0||m.x>=45||m.z>=45||m.y<0||m.y>1.5||m.h<0||m.h>100||m.pt< -1.6||m.pt>1.6||m.l< -1||m.l>1||m.rl<0||m.rl>1||m.ad<0||m.ad>1||!W[m.w]||solid(m.x,m.z))return false;
  const old=net.positions[id];
  if(old){const elapsed=Math.max(0,(now-old.at)/1000);if(Math.hypot(m.x-old.x,m.z-old.z)>22*elapsed+1)return false}
  rememberNetworkPosition(id,m,now);net.weapons[id]=m.w;net.hps[id]=m.h;
  return true;
 }
 function validNetworkShot(id,m,now){
- const from=playerPosition(id);
- if(!from||!vector3(m.a)||!vector3(m.e)||m.a[0]<0||m.a[2]<0||m.a[0]>=45||m.a[2]>=45||m.e[0]<0||m.e[2]<0||m.e[0]>=45||m.e[2]>=45||m.e[1]<0||m.e[1]>4||Math.hypot(m.a[0]-from.x,m.a[2]-from.z)>2.5||Math.hypot(m.e[0]-m.a[0],m.e[1]-m.a[1],m.e[2]-m.a[2])>42)return false;
+ const from=playerPosition(id),weapon=W[m.w];
+ if(!weapon||weapon.rocket||!from||!vector3(m.a)||!vector3(m.e)||m.a[0]<0||m.a[2]<0||m.a[0]>=45||m.a[2]>=45||m.e[0]<0||m.e[2]<0||m.e[0]>=45||m.e[2]>=45||m.e[1]<0||m.e[1]>4||Math.hypot(m.a[0]-from.x,m.a[2]-from.z)>2.5||Math.hypot(m.e[0]-m.a[0],m.e[1]-m.a[1],m.e[2]-m.a[2])>42)return false;
  if(!sees(from.x,from.z,m.e[0],m.e[2]))return true;
- const times=net.shotTimes[id]||{at:-Infinity,count:0},weapon=W[net.weapons[id]||'pistol'],nowShot=now-times.at;
+ const times=net.shotTimes[id]||{at:-Infinity,count:0},nowShot=now-times.at;
  if(nowShot<Math.max(.05,weapon.rate-.025)*1000){
   if(nowShot>45||times.count>=(weapon.pel||1))return false;
   times.count++;
  }else{times.at=now;times.count=1}
  net.shotTimes[id]=times;
  const pending=net.pendingShots[id]||(net.pendingShots[id]=[]);
- pending.push({at:now,e:m.e,from:{x:from.x,z:from.z},weapon:net.weapons[id]||'pistol'});
+ pending.push({at:now,e:m.e,from:{x:from.x,z:from.z},weapon:m.w});
  return true;
 }
 function networkHitPose(point,p){
- const drop=.79*(1-Math.cos(1.2*p.c)),headY=p.y+1.68-drop,dx=point[0]-p.x,dz=point[2]-p.z;
+ const crouch=p.c||0,lean=p.l||0,drop=.79*(1-Math.cos(1.2*crouch)),headY=p.y+1.68-drop;
+ const dx=point[0]-p.x,dz=point[2]-p.z;
  const lx=Math.cos(p.r)*dx-Math.sin(p.r)*dz,lz=Math.sin(p.r)*dx+Math.cos(p.r)*dz;
- if(Math.abs(point[1]-headY)<=.27&&Math.abs(lx)<=.25&&Math.abs(lz)<=.24)return true;
+ const upperSide=-lean*.05;
+ const side=Math.cos(lean*.48)*(lx-upperSide)-Math.sin(lean*.48)*lz;
+ const depth=Math.sin(lean*.48)*(lx-upperSide)+Math.cos(lean*.48)*lz;
+ if(Math.abs(point[1]-headY)<=.16&&Math.abs(side)<=.25&&Math.abs(depth)<=.24)return true;
  if(point[1]>=p.y-.08&&point[1]<=p.y+1.48-drop&&Math.abs(lx)<=.38&&Math.abs(lz)<=.33)return false;
  return null;
 }
@@ -1151,7 +1161,7 @@ function networkPositionAt(history,at){
   const gap=after.at-before.at;
   if(gap<=200){
    const t=(at-before.at)/gap,angle=Math.atan2(Math.sin(after.r-before.r),Math.cos(after.r-before.r));
-   return{x:before.x+(after.x-before.x)*t,y:before.y+(after.y-before.y)*t,z:before.z+(after.z-before.z)*t,r:before.r+angle*t,c:before.c+(after.c-before.c)*t,at}
+   return{x:before.x+(after.x-before.x)*t,y:before.y+(after.y-before.y)*t,z:before.z+(after.z-before.z)*t,r:before.r+angle*t,c:before.c+(after.c-before.c)*t,l:(before.l||0)+((after.l||0)-(before.l||0))*t,pt:(before.pt||0)+((after.pt||0)-(before.pt||0))*t,ad:(before.ad||0)+((after.ad||0)-(before.ad||0))*t,at}
   }
   return at-before.at<=120?before:after.at-at<=120?after:null;
  }
@@ -1198,20 +1208,22 @@ function got(m,c){
  }
  if(m.t==='switch')return swap(id);
  const player=net.players.find(p=>p.id===id);
- const alive=net.alive.has(id);
- if(!['p','hit','die','shot','boom','dash','knife','nade','rkt','loot','tgt'].includes(m.t)||!net.open||m.n!==net.n||!player||!alive&&!['boom','hit'].includes(m.t))return;
+ if(!['p','hit','die','shot','boom','dash','knife','nade','rkt','loot','tgt'].includes(m.t)||!net.open||m.n!==net.n||!player)return;
+ const alive=net.alive?.has(id);
+ if(!alive&&!['boom','hit'].includes(m.t))return;
  if(m.t==='tgt'){if(!targetRequestValid(id,m.i,m.g,m.n))return;return scoreTarget(id,m.i,m.g)}
  if(m.t==='p'&&!validPeerPosition(id,m,now))return;
  if(m.t==='shot'&&!validNetworkShot(id,m,now))return;
  if(m.t==='knife'){const last=net.lastKnives[id];if(last&&now-last.at<500)return;net.lastKnives[id]={at:now,victims:new Set}}
  if(m.t==='nade'||m.t==='rkt'){
   const from=playerPosition(id),list=net.projectiles[id]||(net.projectiles[id]=[]);
+  const times=net.projectileTimes[id]||(net.projectileTimes[id]={});
   while(list.length&&now-list[0].at>4000)list.shift();
-  if(!from||!Number.isSafeInteger(m.id)||m.id<=(net.projectileLastId[id]||0)||list.length>=3||now-(net.projectileTimes[id]??-Infinity)<350)return;
+  if(!from||!Number.isSafeInteger(m.id)||m.id<=(net.projectileLastId[id]||0)||list.length>=3||now-(times[m.t]??-Infinity)<350)return;
   if(m.t==='nade'){
    if(!Array.isArray(m.p)||m.p.length!==2||!m.p.every(Number.isFinite)||!vector3(m.v)||m.p[0]<0||m.p[1]<0||m.p[0]>=45||m.p[1]>=45||Math.hypot(m.p[0]-from.x,m.p[1]-from.z)>2.5||Math.hypot(m.v[0],m.v[2])<9||Math.hypot(m.v[0],m.v[2])>13||m.v[1]< -7||m.v[1]>12)return;
   }else if(!vector3(m.v)||Math.hypot(...m.v)<22||Math.hypot(...m.v)>26)return;
-  list.push({id:m.id,kind:m.t,at:now});net.projectileTimes[id]=now;net.projectileLastId[id]=m.id;
+  times[m.t]=now;list.push({id:m.id,kind:m.t,at:now});net.projectileLastId[id]=m.id;
  }
  if(m.t==='boom'){
   if(!vector3(m.p)||!Number.isSafeInteger(m.id)||m.id<1||m.p[0]<0||m.p[2]<0||m.p[0]>=45||m.p[2]>=45||m.p[1]<0||m.p[1]>80)return;
